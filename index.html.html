@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tether Run</title>
+<meta name="claude:search" content="Tether Run is a one-button endless swinging game. Hold to grab a glowing anchor and swing, release to fly, collect coins and outrun the dark wall chasing you. Looks like a neon rope-swing runner, similar to Spider-Man style grapple games.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Rubik:wght@500;700&display=swap">
+<style>
+:root{--bg:#0e1626;--ink:#eef2f7;--rope:#ffc233;--anchor:#3fd0c9;--hot:#ff5d73;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font-family:Rubik,system-ui,sans-serif;color-scheme:dark;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#app{display:flex;flex-direction:column;height:100%}
+#stage{position:relative;flex:1;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hud{position:absolute;top:10px;left:14px;right:14px;display:flex;justify-content:space-between;font-family:Bungee,Impact,sans-serif;font-size:22px;pointer-events:none;text-shadow:0 2px 0 #0008}
+#hud span:last-child{color:var(--rope)}
+#ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0e1626cc;text-align:center;padding:20px}
+#ov.hide{display:none}
+h1{font-family:Bungee,Impact,sans-serif;font-size:clamp(40px,11vw,76px);margin:0;line-height:1;color:var(--rope);letter-spacing:1px}
+p{margin:10px auto;max-width:34ch;line-height:1.45;font-size:16px}
+button{font:700 18px Rubik,sans-serif;border:0;border-radius:14px;padding:13px 26px;margin:6px;background:var(--anchor);color:#06201f;cursor:pointer}
+button.alt{background:var(--hot);color:#fff}
+#ad{height:56px;flex:none;display:flex;align-items:center;justify-content:center;background:#0a111d;border-top:1px solid #243049;font-size:12px;color:#7d8aa5}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="stage">
+  <canvas id="c"></canvas>
+  <div id="hud"><span id="sc">0</span><span id="bs">Best 0</span></div>
+  <div id="ov"><div id="ovc"></div></div>
+ </div>
+ <!-- AD SLOT: paste your AdSense / GameDistribution banner code here -->
+ <div id="ad">Ad space (banner 320x50)</div>
+</div>
+<script>
+(function(){
+var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+var ov=document.getElementById('ov'),ovc=document.getElementById('ovc');
+var scEl=document.getElementById('sc'),bsEl=document.getElementById('bs');
+var W,H,S,dpr=Math.min(window.devicePixelRatio||1,2);
+function rs(){W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;S=H/600}
+window.addEventListener('resize',rs);rs();
+
+var best=0;try{best=+localStorage.getItem('tether_best')||0}catch(e){}
+bsEl.textContent='Best '+best;
+
+var st='menu',p,v,rope,anchors,coins,camX,chX,lastX,score,coinN,held,revived,trail,t0=0,shake=0;
+var LAVA=560;
+
+function reset(){
+ p={x:100,y:260};v={x:230,y:0};rope=null;anchors=[];coins=[];camX=0;chX=-300;lastX=260;
+ score=0;coinN=0;held=false;revived=false;trail=[];shake=0;
+ anchors.push({x:200,y:110});lastX=200;
+ gen();
+}
+function gen(){
+ while(lastX<camX+W/S+700){
+  var gap=170+Math.random()*100+Math.min(lastX/80,60);
+  var nx=lastX+gap,ny=90+Math.random()*150;
+  var prev=anchors[anchors.length-1];
+  coins.push({x:(prev.x+nx)/2,y:ny+140+Math.random()*120,got:false});
+  if(Math.random()<.4)coins.push({x:(prev.x+nx)/2+36,y:ny+120+Math.random()*80,got:false});
+  anchors.push({x:nx,y:ny});lastX=nx;
+ }
+}
+function grab(){
+ if(rope||st!=='play')return;
+ var best=null,bd=1e9;
+ for(var i=0;i<anchors.length;i++){
+  var a=anchors[i];
+  if(a.x<p.x-30||a.y>p.y-20)continue;
+  var d=Math.hypot(a.x-p.x,a.y-p.y);
+  if(d<340&&d<bd){bd=d;best=a}
+ }
+ if(best)rope={a:best,L:bd*0.96};
+}
+function down(e){if(e)e.preventDefault();held=true;if(st==='play')grab()}
+function up(e){if(e)e.preventDefault();held=false;rope=null}
+cv.addEventListener('pointerdown',down);
+window.addEventListener('pointerup',up);
+window.addEventListener('keydown',function(e){if(e.code==='Space'||e.code==='ArrowUp'){if(!held)down(e)}});
+window.addEventListener('keyup',function(e){if(e.code==='Space'||e.code==='ArrowUp')up(e)});
+
+function update(dt){
+ if(held&&!rope)grab();
+ v.y+=900*dt;
+ if(!rope)v.x+=50*dt;
+ p.x+=v.x*dt;p.y+=v.y*dt;
+ if(rope){
+  rope.L=Math.max(95,rope.L-55*dt);
+  var dx=p.x-rope.a.x,dy=p.y-rope.a.y,d=Math.hypot(dx,dy);
+  if(d>rope.L){
+   var nx=dx/d,ny=dy/d;
+   p.x=rope.a.x+nx*rope.L;p.y=rope.a.y+ny*rope.L;
+   var vr=v.x*nx+v.y*ny;
+   if(vr>0){v.x-=nx*vr;v.y-=ny*vr}
+  }
+ }
+ if(p.y<18){p.y=18;if(v.y<0)v.y=0}
+ var sp=Math.min(140+(p.x/45),330);
+ chX+=sp*dt;
+ camX+=((p.x-140)-camX)*Math.min(1,dt*6);
+ gen();
+ trail.push({x:p.x,y:p.y});if(trail.length>22)trail.shift();
+ for(var i=0;i<coins.length;i++){
+  var c=coins[i];
+  if(!c.got&&Math.hypot(c.x-p.x,c.y-p.y)<26){c.got=true;coinN++;shake=4}
+ }
+ score=Math.max(0,Math.floor((p.x-100)/10))+coinN*10;
+ scEl.textContent=score;
+ if(p.y>LAVA||p.x<chX+14)die();
+ shake*=0.85;
+}
+function die(){
+ st='over';rope=null;
+ if(score>best){best=score;try{localStorage.setItem('tether_best',best)}catch(e){}}
+ bsEl.textContent='Best '+best;
+ showOver();
+}
+function showOver(){
+ ovc.innerHTML='<h1>Caught!</h1><p>Score <b>'+score+'</b> &nbsp;|&nbsp; Best <b>'+best+'</b></p>'+
+ (revived?'':'<button class="alt" id="rv">Watch ad to revive</button><br>')+
+ '<button id="pl">Play again</button>';
+ ov.className='';
+ var r=document.getElementById('rv');
+ if(r)r.onclick=function(){showRewardedAd(function(){revive()})};
+ document.getElementById('pl').onclick=start;
+}
+/* REWARDED AD HOOK: call the GameDistribution / CrazyGames rewarded ad SDK here. Demo waits 2 sec for now. */
+function showRewardedAd(done){
+ ovc.innerHTML='<h1>Ad playing…</h1><p>(Demo placeholder)</p>';
+ setTimeout(done,2000);
+}
+function revive(){
+ revived=true;st='play';ov.className='hide';
+ p.x=Math.max(p.x,chX+500);p.y=250;v.x=240;v.y=0;rope=null;chX=p.x-480;
+}
+function start(){reset();st='play';ov.className='hide'}
+function menu(){
+ ovc.innerHTML='<h1>TETHER<br>RUN</h1><p>Hold to grab the nearest glowing anchor and swing. Release to fly. Collect coins and outrun the dark wall chasing you.</p><button id="go">Start</button>';
+ document.getElementById('go').onclick=start;
+}
+
+var stars=[];for(var i=0;i<60;i++)stars.push({x:Math.random()*2000,y:Math.random()*500,r:Math.random()*1.6+.4,z:Math.random()*.4+.1});
+
+function draw(tm){
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ var g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1a1440');g.addColorStop(1,'#0e1626');
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.fillStyle='#fff';
+ for(var i=0;i<stars.length;i++){
+  var s=stars[i],sx=((s.x-camX*s.z*S)%(W+40)+W+40)%(W+40);
+  ctx.globalAlpha=.3+s.z;ctx.beginPath();ctx.arc(sx,s.y*S*1.1,s.r,0,6.3);ctx.fill();
+ }
+ ctx.globalAlpha=1;
+ var sh=shake?(Math.random()-.5)*shake:0;
+ ctx.setTransform(dpr*S,0,0,dpr*S,(-camX*S+sh)*dpr,sh*dpr);
+ var vw=W/S;
+ // lava
+ ctx.fillStyle='#ff5d73';ctx.beginPath();ctx.moveTo(camX,700);
+ for(var x=camX;x<=camX+vw+20;x+=20)ctx.lineTo(x,LAVA+Math.sin(x*.05+tm/300)*6);
+ ctx.lineTo(camX+vw+20,700);ctx.closePath();ctx.fill();
+ // coins
+ for(var i=0;i<coins.length;i++){
+  var c=coins[i];if(c.got||c.x<camX-20||c.x>camX+vw+20)continue;
+  ctx.fillStyle='#ffc233';ctx.beginPath();ctx.arc(c.x,c.y,9,0,6.3);ctx.fill();
+  ctx.fillStyle='#fff6';ctx.beginPath();ctx.arc(c.x-3,c.y-3,3,0,6.3);ctx.fill();
+ }
+ // anchors
+ for(var i=0;i<anchors.length;i++){
+  var a=anchors[i];if(a.x<camX-30||a.x>camX+vw+30)continue;
+  var on=rope&&rope.a===a;
+  ctx.fillStyle=on?'#ffffff':'#3fd0c9';
+  ctx.shadowColor='#3fd0c9';ctx.shadowBlur=on?24:12;
+  ctx.beginPath();ctx.arc(a.x,a.y,on?10:8,0,6.3);ctx.fill();ctx.shadowBlur=0;
+ }
+ // rope
+ if(rope){
+  ctx.strokeStyle='#ffc233';ctx.lineWidth=3;
+  ctx.beginPath();ctx.moveTo(rope.a.x,rope.a.y);ctx.lineTo(p.x,p.y);ctx.stroke();
+ }
+ // trail
+ for(var i=0;i<trail.length;i++){
+  ctx.globalAlpha=i/trail.length*.5;ctx.fillStyle='#eef2f7';
+  ctx.beginPath();ctx.arc(trail[i].x,trail[i].y,2+i/5,0,6.3);ctx.fill();
+ }
+ ctx.globalAlpha=1;
+ // player
+ if(st!=='menu'){
+  ctx.fillStyle='#eef2f7';ctx.shadowColor='#fff';ctx.shadowBlur=14;
+  ctx.beginPath();ctx.arc(p.x,p.y,11,0,6.3);ctx.fill();ctx.shadowBlur=0;
+  ctx.fillStyle='#0e1626';ctx.beginPath();ctx.arc(p.x+4,p.y-2,3,0,6.3);ctx.fill();
+ }
+ // chaser wall
+ var cg=ctx.createLinearGradient(chX-200,0,chX+14,0);
+ cg.addColorStop(0,'#000');cg.addColorStop(1,'#3a0b1f');
+ ctx.fillStyle=cg;ctx.fillRect(chX-300,-50,314,800);
+ ctx.fillStyle='#ff5d73';
+ for(var y=0;y<600;y+=40){
+  ctx.beginPath();ctx.moveTo(chX+14,y);ctx.lineTo(chX+34+Math.sin(tm/150+y)*6,y+20);ctx.lineTo(chX+14,y+40);ctx.fill();
+ }
+}
+var last=0;
+function loop(tm){
+ var dt=Math.min((tm-last)/1000,.033);last=tm;
+ if(st==='play')update(dt);
+ else if(st==='menu'){camX+=dt*80;chX=camX-400;if(anchors.length===0){reset();st='menu'}}
+ draw(tm);
+ requestAnimationFrame(loop);
+}
+reset();st='menu';p={x:-999,y:-999};menu();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
